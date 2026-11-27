@@ -227,6 +227,22 @@ class AIChatbot {
         responses['memory in langchain'] = responses['langchain memory'];
         responses['langchain vs langgraph'] = '**LangChain vs LangGraph**\n• **LangChain**: building blocks (models, prompts, retrievers, tools) joined in a **straight line**. Use it for RAG, summarizing, extraction, simple chatbots.\n• **LangGraph**: connects those blocks as a **graph** with loops, branching, saved state and human approval. Use it for agents, retry/self-correct flows, multi-agent systems.\n💡 Start with LangChain; move the flow to LangGraph when you need "if this, go back and try again".';
         responses['langgraph vs langchain'] = responses['langchain vs langgraph'];
+        Object.assign(responses, {
+            'chains in langchain': '**LangChain chain families**:\n• **Generic**: LLMChain, SimpleSequentialChain, SequentialChain, TransformChain, Router chains\n• **Utility**: LLMMathChain, LLMCheckerChain, SQLDatabaseChain, APIChain, ConversationChain, ConstitutionalChain\n• **Document**: Stuff, Map-Reduce, Refine, Map-Rerank\n• **Retrieval**: RetrievalQA, ConversationalRetrievalChain, create_retrieval_chain\nModern code builds them with **LCEL** (`prompt | llm | parser`).',
+            'generic chains': '**Generic chains** are the basic building blocks:\n• **LLMChain**: prompt + LLM\n• **SimpleSequentialChain**: one output feeds the next chain\n• **SequentialChain**: multiple named inputs/outputs\n• **TransformChain**: plain Python step\n• **Router (MultiPromptChain)**: picks the best prompt for the question',
+            'utility chains': '**Utility chains** do one specific job:\n• **LLMMathChain**: accurate math via Python\n• **LLMCheckerChain**: self-verifies answers\n• **SQLDatabaseChain**: English question → SQL → answer\n• **APIChain**: calls an API from its docs\n• **ConstitutionalChain**: rewrites answers to follow rules\n• **ConversationChain**: chat with memory',
+            'llmchain': '**LLMChain** = prompt + LLM, the most basic chain.\n`LLMChain(llm=llm, prompt=prompt).invoke({"topic": "AI"})`\nModern LCEL: `prompt | llm | StrOutputParser()`',
+            'sequential chain': '**SimpleSequentialChain**: each chain has one input/output, passed along in order.\n**SequentialChain**: steps share named variables via `output_key`, so later steps can use any earlier output.\nModern LCEL: `RunnablePassthrough.assign(...)`',
+            'router chain': '**Router chains** (e.g. **MultiPromptChain**) let an LLM read the question and send it to the best expert prompt (math, history…). Modern: a `RunnableLambda` router or LangGraph conditional edges.',
+            'llmmathchain': '**LLMMathChain** makes the LLM write a math expression and evaluates it with Python (`numexpr`), so answers are accurate.\n`LLMMathChain.from_llm(llm).invoke({"question": "13 ** 0.3"})`',
+            'sqldatabasechain': '**SQLDatabaseChain** turns an English question into SQL, runs it on your database and explains the result. Use a **read-only** DB user! Modern: `create_sql_query_chain(llm, db)`.',
+            'document chains': '**Document chains** combine many docs:\n• **Stuff**: all docs in one prompt\n• **Map-Reduce**: summarize each, then combine\n• **Refine**: improve the answer doc by doc\n• **Map-Rerank**: answer per doc, pick the highest score',
+            'retrievalqa': '**RetrievalQA**: question → retrieve docs from a vector store → answer.\n`RetrievalQA.from_chain_type(llm, retriever=retriever).invoke({"query": q})`\nModern: `create_retrieval_chain(retriever, create_stuff_documents_chain(llm, prompt))`'
+        });
+        responses['map reduce'] = responses['document chains'];
+        responses['stuff chain'] = responses['document chains'];
+        responses['refine chain'] = responses['document chains'];
+        responses['chains'] = responses['chains in langchain'];
         responses['difference between langchain and langgraph'] = responses['langchain vs langgraph'];
         responses['difference between langgraph and langchain'] = responses['langchain vs langgraph'];
 

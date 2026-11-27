@@ -32,6 +32,7 @@
                 <button class="tab-btn" onclick="showTab('lc-prompts', this)">📝 Prompt Templates</button>
                 <button class="tab-btn" onclick="showTab('lc-parsers', this)">📦 Output Parsers</button>
                 <button class="tab-btn" onclick="showTab('lc-lcel', this)">🔗 LCEL &amp; Runnables</button>
+                <button class="tab-btn" onclick="showTab('lc-chains', this)">⛓️ Chains</button>
                 <button class="tab-btn" onclick="showTab('lc-memory', this)">🧠 Memory</button>
                 <button class="tab-btn" onclick="showTab('lc-rag', this)">📚 RAG</button>
                 <button class="tab-btn" onclick="showTab('lc-agents', this)">🛠️ Tools &amp; Agents</button>
@@ -385,6 +386,292 @@ chain.invoke({"q": "What is 25 * 4?"})</div>
                         <li><code>llm.bind(stop=["\n"])</code>: fix some arguments in advance</li>
                         <li><code>chain.get_graph().print_ascii()</code>: draw the chain</li>
                     </ul>
+                </div>
+
+                <!-- ============ 5b. CHAINS ============ -->
+                <div id="lc-chains" class="tab-panel">
+                    <h4>⛓️ Chains in LangChain</h4>
+                    <div class="visual-box">
+                        A <strong>chain</strong> is a sequence of calls (to an LLM, a tool, or a data step) packaged as one reusable unit. Before LCEL, LangChain provided many <strong>ready-made chain classes</strong>, grouped into the families below.
+                    </div>
+
+                    <div class="info-box">
+                        <strong>📌 Version note:</strong> these chain classes are <em>legacy</em> but still very common in tutorials, old projects and interviews.
+                        <strong>LangChain 0.x:</strong> <code>from langchain.chains import ...</code> ·
+                        <strong>LangChain 1.0+:</strong> <code>pip install langchain-classic</code> then <code>from langchain_classic.chains import ...</code>.
+                        Each section also shows the <strong>modern LCEL way</strong> to do the same thing. All examples assume <code>llm = ChatOpenAI(model="gpt-4o-mini")</code>.
+                    </div>
+
+                    <h5>🗂️ The Chain Families</h5>
+                    <div class="table-wrap">
+                        <table class="compare-table">
+                            <tr><th>Family</th><th>Chains</th><th>Purpose</th></tr>
+                            <tr><td>1️⃣ Generic (foundational)</td><td>LLMChain, SimpleSequentialChain, SequentialChain, TransformChain, Router chains</td><td>Basic building blocks you combine yourself</td></tr>
+                            <tr><td>2️⃣ Utility</td><td>LLMMathChain, LLMCheckerChain, SQLDatabaseChain, APIChain, LLMRequestsChain, ConversationChain, ConstitutionalChain, OpenAIModerationChain, PALChain</td><td>Ready-made chains for one specific job</td></tr>
+                            <tr><td>3️⃣ Document (combine docs)</td><td>Stuff, Map-Reduce, Refine, Map-Rerank</td><td>Feed many documents to an LLM (summarize / QA)</td></tr>
+                            <tr><td>4️⃣ Retrieval</td><td>RetrievalQA, ConversationalRetrievalChain, RetrievalQAWithSourcesChain, create_retrieval_chain</td><td>RAG: search a vector store, then answer</td></tr>
+                            <tr><td>5️⃣ Others</td><td>Extraction, QAGenerationChain, HyDE, GraphCypherQAChain</td><td>Specialized tasks</td></tr>
+                        </table>
+                    </div>
+
+                    <!-- ---------- GENERIC ---------- -->
+                    <h4 style="margin-top: 32px;">1️⃣ Generic Chains</h4>
+
+                    <h5>LLMChain: prompt + LLM (the most basic chain)</h5>
+                    <div class="code-snippet">from langchain.chains import LLMChain
+from langchain_core.prompts import PromptTemplate
+
+prompt = PromptTemplate.from_template("Give one fun fact about {topic}.")
+chain = LLMChain(llm=llm, prompt=prompt)
+chain.invoke({"topic": "neural networks"})["text"]
+
+# ✅ Modern LCEL
+chain = prompt | llm | StrOutputParser()</div>
+
+                    <h5>SimpleSequentialChain: one input → one output, passed along</h5>
+                    <p>Each chain has <strong>exactly one input and one output</strong>; the output of one becomes the input of the next.</p>
+                    <div class="code-snippet">from langchain.chains import LLMChain, SimpleSequentialChain
+
+title_chain   = LLMChain(llm=llm, prompt=PromptTemplate.from_template("Suggest a blog title about {topic}"))
+outline_chain = LLMChain(llm=llm, prompt=PromptTemplate.from_template("Write a 3-point outline for: {title}"))
+
+chain = SimpleSequentialChain(chains=[title_chain, outline_chain], verbose=True)
+chain.invoke({"input": "LangGraph"})
+
+# ✅ Modern LCEL
+title   = PromptTemplate.from_template("Suggest a blog title about {topic}") | llm | StrOutputParser()
+outline = PromptTemplate.from_template("Write a 3-point outline for: {title}") | llm | StrOutputParser()
+chain = {"title": title} | outline
+chain.invoke({"topic": "LangGraph"})</div>
+
+                    <h5>SequentialChain: multiple named inputs &amp; outputs</h5>
+                    <p>Like SimpleSequentialChain, but each step can use <strong>any earlier variable</strong> by name (<code>output_key</code>).</p>
+                    <div class="code-snippet">from langchain.chains import LLMChain, SequentialChain
+
+review    = LLMChain(llm=llm, output_key="review",
+                     prompt=PromptTemplate.from_template("Write a short review of the course {course}"))
+summary   = LLMChain(llm=llm, output_key="summary",
+                     prompt=PromptTemplate.from_template("Summarize in one line: {review}"))
+sentiment = LLMChain(llm=llm, output_key="sentiment",
+                     prompt=PromptTemplate.from_template("Positive or negative? {review}"))
+
+chain = SequentialChain(
+    chains=[review, summary, sentiment],
+    input_variables=["course"],
+    output_variables=["review", "summary", "sentiment"],
+)
+chain.invoke({"course": "Deep Learning"})
+# {'course': ..., 'review': ..., 'summary': ..., 'sentiment': 'Positive'}
+
+# ✅ Modern LCEL: RunnablePassthrough.assign keeps adding keys
+chain = (
+    RunnablePassthrough.assign(review=review_prompt | llm | StrOutputParser())
+    | RunnablePassthrough.assign(summary=summary_prompt | llm | StrOutputParser(),
+                                 sentiment=sentiment_prompt | llm | StrOutputParser())
+)</div>
+
+                    <h5>TransformChain: plain Python step (no LLM)</h5>
+                    <div class="code-snippet">from langchain.chains import TransformChain
+
+def clean(inputs: dict) -> dict:
+    return {"clean_text": inputs["text"].strip().lower()}
+
+clean_chain = TransformChain(input_variables=["text"], output_variables=["clean_text"], transform=clean)
+clean_chain.invoke({"text": "   HELLO LangChain  "})   # {'clean_text': 'hello langchain', ...}
+
+# ✅ Modern LCEL
+clean_chain = RunnableLambda(lambda x: {"clean_text": x["text"].strip().lower()})</div>
+
+                    <h5>Router Chains (MultiPromptChain): pick the right expert</h5>
+                    <p>An LLM reads the question and <strong>routes</strong> it to the best-matching prompt.</p>
+                    <div class="code-snippet">from langchain.chains.router import MultiPromptChain
+
+prompt_infos = [
+    {"name": "math",    "description": "Good for math questions",
+     "prompt_template": "You are a math expert. Solve step by step: {input}"},
+    {"name": "history", "description": "Good for history questions",
+     "prompt_template": "You are a historian. Answer clearly: {input}"},
+]
+chain = MultiPromptChain.from_prompts(llm, prompt_infos, verbose=True)
+chain.invoke({"input": "What is 15% of 240?"})        # -> routed to "math"
+
+# ✅ Modern: RunnableLambda router (see LCEL tab) or LangGraph conditional edges</div>
+
+                    <!-- ---------- UTILITY ---------- -->
+                    <h4 style="margin-top: 32px;">2️⃣ Utility Chains</h4>
+
+                    <h5>LLMMathChain: accurate math</h5>
+                    <p>LLMs are bad at arithmetic. This chain makes the LLM write a math expression and evaluates it with Python (<code>numexpr</code>).</p>
+                    <div class="code-snippet">from langchain.chains import LLMMathChain     # pip install numexpr
+
+math_chain = LLMMathChain.from_llm(llm, verbose=True)
+math_chain.invoke({"question": "What is 13 raised to the power 0.3?"})
+# {'question': ..., 'answer': 'Answer: 2.159...'}</div>
+
+                    <h5>LLMCheckerChain: self-verification</h5>
+                    <p>Answers, lists its own assumptions, checks each one, then gives a corrected answer, which reduces hallucinations.</p>
+                    <div class="code-snippet">from langchain.chains import LLMCheckerChain
+
+checker = LLMCheckerChain.from_llm(llm)
+checker.invoke({"query": "What type of mammal lays the biggest eggs?"})</div>
+
+                    <h5>SQLDatabaseChain: ask questions in English, get SQL answers</h5>
+                    <div class="code-snippet">from langchain_community.utilities import SQLDatabase
+from langchain_experimental.sql import SQLDatabaseChain   # pip install langchain-experimental
+
+db = SQLDatabase.from_uri("sqlite:///students.db")
+sql_chain = SQLDatabaseChain.from_llm(llm, db, verbose=True)
+sql_chain.invoke({"query": "How many students scored above 90?"})
+# writes: SELECT COUNT(*) FROM students WHERE score > 90;  -> runs it -> answers
+
+# ✅ Modern: generate the SQL query only
+from langchain.chains import create_sql_query_chain
+create_sql_query_chain(llm, db).invoke({"question": "How many students scored above 90?"})</div>
+                    <div class="info-box"><strong>⚠️ Safety:</strong> use a <strong>read-only</strong> database user. The LLM writes real SQL that gets executed.</div>
+
+                    <h5>ConstitutionalChain: make answers follow rules</h5>
+                    <p>Critiques and rewrites another chain's output according to <strong>principles</strong> you define.</p>
+                    <div class="code-snippet">from langchain.chains import LLMChain, ConstitutionalChain
+from langchain.chains.constitutional_ai.models import ConstitutionalPrinciple
+
+base_chain = LLMChain(llm=llm, prompt=PromptTemplate.from_template("Reply to this complaint: {text}"))
+
+polite = ConstitutionalPrinciple(
+    name="polite",
+    critique_request="Is the reply rude or unprofessional?",
+    revision_request="Rewrite the reply to be polite and helpful.",
+)
+chain = ConstitutionalChain.from_llm(llm=llm, chain=base_chain, constitutional_principles=[polite])
+chain.invoke({"text": "Your app keeps crashing!"})</div>
+
+                    <h5>Other Utility Chains</h5>
+                    <div class="table-wrap">
+                        <table class="compare-table">
+                            <tr><th>Chain</th><th>What it does</th><th>Tiny example</th></tr>
+                            <tr><td><code>ConversationChain</code></td><td>Chat with memory (see the <strong>Memory</strong> tab)</td><td><code>ConversationChain(llm=llm, memory=ConversationBufferMemory())</code></td></tr>
+                            <tr><td><code>APIChain</code></td><td>Reads API docs, builds the URL, calls the API, explains the result</td><td><code>APIChain.from_llm_and_api_docs(llm, api_docs, limit_to_domains=["https://api.open-meteo.com/"])</code></td></tr>
+                            <tr><td><code>LLMRequestsChain</code></td><td>Fetches a web page, then asks the LLM about its content</td><td>"Get this page and tell me the price"</td></tr>
+                            <tr><td><code>OpenAIModerationChain</code></td><td>Checks text for harmful content with OpenAI's moderation API</td><td><code>OpenAIModerationChain().invoke({"input": text})</code></td></tr>
+                            <tr><td><code>PALChain</code></td><td>Program-Aided LLM: writes Python code to solve word problems, then runs it (<code>langchain_experimental</code>)</td><td>"Sai has 3 times as many books as Ravi…"</td></tr>
+                        </table>
+                    </div>
+
+                    <!-- ---------- DOCUMENT CHAINS ---------- -->
+                    <h4 style="margin-top: 32px;">3️⃣ Document Chains (Combine Documents)</h4>
+                    <p>How do you give an LLM <strong>many documents</strong> when they don't all fit in one prompt? There are 4 strategies:</p>
+                    <div class="table-wrap">
+                        <table class="compare-table">
+                            <tr><th>Strategy</th><th>How it works</th><th>✅ Pros</th><th>⚠️ Cons</th></tr>
+                            <tr><td><strong>Stuff</strong></td><td>Put ALL docs into one prompt</td><td>1 LLM call, sees everything</td><td>Fails if docs exceed the context window</td></tr>
+                            <tr><td><strong>Map-Reduce</strong></td><td>Summarize each doc separately (map), then combine the summaries (reduce)</td><td>Scales to huge inputs, runs in parallel</td><td>Many calls; loses cross-document links</td></tr>
+                            <tr><td><strong>Refine</strong></td><td>Answer with doc 1, then improve the answer with doc 2, doc 3…</td><td>Builds a detailed answer</td><td>Sequential = slow; order matters</td></tr>
+                            <tr><td><strong>Map-Rerank</strong></td><td>Answer from each doc with a confidence score, return the best</td><td>Good for "find the one right answer"</td><td>Can't combine info from several docs</td></tr>
+                        </table>
+                    </div>
+                    <div class="code-snippet">STUFF:       [doc1 + doc2 + doc3] ─▶ LLM ─▶ answer
+MAP-REDUCE:  doc1 ─▶ sum1 ┐
+             doc2 ─▶ sum2 ├─▶ combine ─▶ answer
+             doc3 ─▶ sum3 ┘
+REFINE:      doc1 ─▶ ans1 ─(+doc2)─▶ ans2 ─(+doc3)─▶ final answer
+MAP-RERANK:  doc1 ─▶ ans1 (score 60) ┐
+             doc2 ─▶ ans2 (score 95) ├─▶ pick highest ─▶ ans2
+             doc3 ─▶ ans3 (score 40) ┘</div>
+                    <div class="code-snippet">from langchain.chains.summarize import load_summarize_chain
+from langchain.chains.question_answering import load_qa_chain
+
+# Summarize a long PDF
+summarizer = load_summarize_chain(llm, chain_type="map_reduce")   # "stuff" | "map_reduce" | "refine"
+summarizer.invoke({"input_documents": docs})["output_text"]
+
+# Question answering over documents
+qa = load_qa_chain(llm, chain_type="stuff")
+qa.invoke({"input_documents": docs, "question": "What is dropout?"})["output_text"]
+
+# ✅ Modern "stuff" chain
+from langchain.chains.combine_documents import create_stuff_documents_chain
+prompt = ChatPromptTemplate.from_template("Summarize these notes:\n\n{context}")
+create_stuff_documents_chain(llm, prompt).invoke({"context": docs})</div>
+
+                    <!-- ---------- RETRIEVAL CHAINS ---------- -->
+                    <h4 style="margin-top: 32px;">4️⃣ Retrieval Chains (RAG)</h4>
+
+                    <h5>RetrievalQA: question → retrieve → answer</h5>
+                    <div class="code-snippet">from langchain.chains import RetrievalQA
+
+qa = RetrievalQA.from_chain_type(
+    llm=llm,
+    chain_type="stuff",                 # any document-chain strategy from above
+    retriever=vectorstore.as_retriever(),
+    return_source_documents=True,
+)
+result = qa.invoke({"query": "What is gradient descent?"})
+print(result["result"], result["source_documents"])</div>
+
+                    <h5>ConversationalRetrievalChain: RAG + chat history</h5>
+                    <p>Rewrites follow-up questions ("and what about its drawbacks?") into standalone questions using the history, then retrieves.</p>
+                    <div class="code-snippet">from langchain.chains import ConversationalRetrievalChain
+from langchain.memory import ConversationBufferMemory
+
+memory = ConversationBufferMemory(memory_key="chat_history", return_messages=True)
+chat_qa = ConversationalRetrievalChain.from_llm(llm, retriever=vectorstore.as_retriever(), memory=memory)
+
+chat_qa.invoke({"question": "What is LoRA?"})["answer"]
+chat_qa.invoke({"question": "Why is it cheaper than full fine-tuning?"})["answer"]   # understands "it"</div>
+
+                    <h5>RetrievalQAWithSourcesChain</h5>
+                    <p>Like RetrievalQA, but the answer also lists <strong>which sources</strong> it came from (<code>"sources"</code> key). Useful for citations.</p>
+
+                    <h5>✅ Modern Retrieval Chains</h5>
+                    <div class="code-snippet">from langchain.chains import create_retrieval_chain, create_history_aware_retriever
+from langchain.chains.combine_documents import create_stuff_documents_chain
+
+prompt = ChatPromptTemplate.from_template(
+    "Answer using only this context:\n{context}\n\nQuestion: {input}"
+)
+doc_chain = create_stuff_documents_chain(llm, prompt)
+rag = create_retrieval_chain(retriever, doc_chain)
+
+out = rag.invoke({"input": "What is LoRA?"})
+print(out["answer"])      # the answer
+print(out["context"])     # the documents used
+
+# + chat history: wrap the retriever so follow-up questions get rephrased first
+history_retriever = create_history_aware_retriever(llm, retriever, rephrase_prompt)</div>
+
+                    <!-- ---------- OTHERS ---------- -->
+                    <h4 style="margin-top: 32px;">5️⃣ Other Specialized Chains</h4>
+                    <div class="table-wrap">
+                        <table class="compare-table">
+                            <tr><th>Chain</th><th>What it does</th><th>Modern replacement</th></tr>
+                            <tr><td><code>create_extraction_chain</code></td><td>Pull structured fields (name, age, skills) out of text</td><td><code>llm.with_structured_output(Model)</code></td></tr>
+                            <tr><td><code>create_tagging_chain</code></td><td>Label text with tags (sentiment, language, topic)</td><td><code>with_structured_output</code></td></tr>
+                            <tr><td><code>QAGenerationChain</code></td><td>Generate question–answer pairs from a document (great for quizzes / evaluation datasets)</td><td>Prompt + structured output</td></tr>
+                            <tr><td><code>HypotheticalDocumentEmbedder</code> (HyDE)</td><td>LLM writes a fake answer first, then searches with its embedding → better retrieval</td><td>LCEL: <code>prompt | llm | retriever</code></td></tr>
+                            <tr><td><code>GraphCypherQAChain</code></td><td>Ask questions about a Neo4j knowledge graph in English (writes Cypher queries)</td><td>Still used (in <code>langchain-neo4j</code>)</td></tr>
+                        </table>
+                    </div>
+
+                    <!-- ---------- MIGRATION ---------- -->
+                    <h4 style="margin-top: 32px;">🔄 Legacy Chain → Modern Equivalent</h4>
+                    <div class="table-wrap">
+                        <table class="compare-table">
+                            <tr><th>Legacy chain</th><th>Modern way</th></tr>
+                            <tr><td>LLMChain</td><td><code>prompt | llm | StrOutputParser()</code></td></tr>
+                            <tr><td>SimpleSequentialChain</td><td><code>{"x": chain1} | chain2</code></td></tr>
+                            <tr><td>SequentialChain</td><td><code>RunnablePassthrough.assign(...)</code></td></tr>
+                            <tr><td>TransformChain</td><td><code>RunnableLambda(fn)</code></td></tr>
+                            <tr><td>Router / MultiPromptChain</td><td><code>RunnableLambda</code> router or LangGraph conditional edges</td></tr>
+                            <tr><td>ConversationChain</td><td><code>RunnableWithMessageHistory</code> or LangGraph + checkpointer</td></tr>
+                            <tr><td>LLMMathChain</td><td>A calculator <code>@tool</code> + tool calling</td></tr>
+                            <tr><td>SQLDatabaseChain</td><td><code>create_sql_query_chain</code> or a SQL agent</td></tr>
+                            <tr><td>load_summarize_chain / load_qa_chain</td><td><code>create_stuff_documents_chain</code>, or LangGraph for map-reduce</td></tr>
+                            <tr><td>RetrievalQA</td><td><code>create_retrieval_chain</code> or the LCEL RAG chain (RAG tab)</td></tr>
+                            <tr><td>ConversationalRetrievalChain</td><td><code>create_history_aware_retriever</code> + <code>create_retrieval_chain</code></td></tr>
+                        </table>
+                    </div>
+                    <div class="info-box">
+                        <strong>💡 Why did LangChain move to LCEL?</strong> The old classes hid the prompts inside them, were hard to customize, and didn't support streaming, async or batching well. LCEL chains are transparent (you see every step), and get <code>stream</code>, <code>batch</code>, <code>async</code>, retries and LangSmith tracing for free.
+                    </div>
                 </div>
 
                 <!-- ============ 6. MEMORY ============ -->
